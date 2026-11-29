@@ -118,15 +118,21 @@ def force_conclusion(cfg, prompts, out):
             '\n\nBased only on this evidence, output ONLY one JSON object matching the schema '
             'below — no markdown, no prose, nothing else. Choose the single most likely '
             'vulnerability and an honest confidence; use null for unknown addresses.\n'
-            'Schema: ' + schema)
+            'Schema: ' + schema + '\n\n/no_think')
     try:
         resp = litellm.completion(
             model='openai/' + cfg['model']['id'], api_base=cfg['model']['base_url'],
             api_key=os.environ.get(cfg['model']['api_key_env'], 'local-no-key'),
-            temperature=0, max_tokens=cfg['sampling']['max_output_tokens'],
+            temperature=0, max_tokens=8000,
             messages=[{'role': 'system', 'content': prompts['system']},
-                      {'role': 'user', 'content': user}])
-        text = resp.choices[0].message.content or ''
+                      {'role': 'user', 'content': user}],
+            # Disable Qwen3 thinking so the whole budget is not spent inside <think>
+            # (that left content empty last time); /no_think in the prompt is a backup.
+            extra_body={'chat_template_kwargs': {'enable_thinking': False}})
+        msg = resp.choices[0].message
+        text = (getattr(msg, 'content', None) or '').strip()
+        if not text:  # if thinking still leaked, fall back to the reasoning field
+            text = (getattr(msg, 'reasoning_content', None) or getattr(msg, 'reasoning', None) or '').strip()
         i, j = text.find('{'), text.rfind('}')
         if i != -1 and j > i:
             (out / 'final.txt').write_text(text[i:j + 1], encoding='utf-8')
