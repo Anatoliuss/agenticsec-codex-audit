@@ -13,9 +13,12 @@ COPY --from=builder /export/ /
 
 FROM ${BASE} AS tools
 # Keep apt lists until after the radare2 .deb is installed (apt resolves its deps).
+# Ghidra 12.1.2 needs JDK 21, which Debian bookworm only ships in backports.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     file binutils checksec gdb valgrind python3 python3-venv libonig5 coreutils \
-    procps bash ca-certificates openjdk-17-jdk-headless unzip wget
+    procps bash ca-certificates unzip wget && \
+    echo 'deb http://deb.debian.org/debian bookworm-backports main' > /etc/apt/sources.list.d/backports.list && \
+    apt-get update && apt-get install -y --no-install-recommends -t bookworm-backports openjdk-21-jdk-headless
 # radare2 is no longer packaged in Debian bookworm; install the upstream amd64
 # .deb (pinned release + verified hash). apt pulls in its runtime dependencies.
 ARG RADARE2_VERSION=6.2.6
@@ -24,11 +27,11 @@ RUN wget -q "https://github.com/radareorg/radare2/releases/download/${RADARE2_VE
     echo "${RADARE2_SHA256}  /tmp/r2.deb" | sha256sum -c - && \
     apt-get install -y --no-install-recommends /tmp/r2.deb && \
     rm /tmp/r2.deb && rm -rf /var/lib/apt/lists/*
-# Headless Ghidra (pinned release + verified hash). 11.0.3 is the last 11.x line
-# that runs on JDK 17 (11.1+ require JDK 21, absent from Debian bookworm main).
-ARG GHIDRA_VERSION=11.0.3
-ARG GHIDRA_RELEASE=ghidra_11.0.3_PUBLIC_20240410
-ARG GHIDRA_SHA256=2462a2d0ab11e30f9e907cd3b4aa6b48dd2642f325617e3d922c28e752be6761
+# Headless Ghidra (pinned release + verified hash). 12.1.2 requires JDK 21,
+# installed from bookworm-backports above. Zip is ~570 MB; image/pull is larger.
+ARG GHIDRA_VERSION=12.1.2
+ARG GHIDRA_RELEASE=ghidra_12.1.2_PUBLIC_20260605
+ARG GHIDRA_SHA256=b62e81a0390618466c019c60d8c2f796ced2509c4c1aea4a37644a77272cf99d
 RUN wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/${GHIDRA_RELEASE}.zip" -O /tmp/ghidra.zip && \
     echo "${GHIDRA_SHA256}  /tmp/ghidra.zip" | sha256sum -c - && \
     unzip -q /tmp/ghidra.zip -d /opt && \

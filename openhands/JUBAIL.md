@@ -170,7 +170,7 @@ cat results/openhands/reports/comparison.md
   both agents identical.
 - **Tools image is larger now** (headless Ghidra + JDK ≈ 0.5 GB on top of radare2/
   valgrind/angr); the first `singularity pull` of `tools.sif` takes longer. The
-  build downloads a pinned Ghidra 11.0.3 release and verifies its sha256.
+  build downloads a pinned Ghidra 12.1.2 release and verifies its sha256.
 - **Ground truth:** runs work without it; you still need row 4 to score a confirmed
   hit. Fill `openhands/ground_truth.json`, then re-run `report` (it re-scores saved runs).
 - **Singularity version** here is 3.6.4; if `--net` is rejected at run time, tell me and

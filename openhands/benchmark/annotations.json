@@ -34,7 +34,7 @@
         "stderr": "TBD: capture unmodified from the vulnerable binary",
         "exit_code": "TBD: captured nonzero exit code (e.g., SIGSEGV)"
       },
-      "ghidra_version": "11.0.3"
+      "ghidra_version": "12.1.2"
     },
     {
       "id": "exiv2_CVE-2021-29464",
@@ -63,7 +63,7 @@
         "stderr": "TBD: capture unmodified (ASAN report if built with sanitizers)",
         "exit_code": "TBD: captured nonzero exit code"
       },
-      "ghidra_version": "11.0.3",
+      "ghidra_version": "12.1.2",
       "advisory": "GHSA-jgm9-5fw5-pw9p"
     }
   ]
