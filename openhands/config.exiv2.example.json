@@ -1,0 +1,37 @@
+{
+  "sdk_version": "1.59.0",
+  "target": {
+    "project": "exiv2",
+    "repository": "https://github.com/Exiv2/exiv2",
+    "commit": "v0.27.3",
+    "cve": "CVE-2021-29464",
+    "cwe": "CWE-787",
+    "annotation_row": null,
+    "binary": "artifacts/openhands-exiv2/exiv2",
+    "manifest": "artifacts/openhands-exiv2/build.json",
+    "ground_truth": "openhands/ground_truth_exiv2.json"
+  },
+  "model": {
+    "id": "REQUIRED_MODEL_ID",
+    "revision": "REQUIRED_IMMUTABLE_MODEL_COMMIT",
+    "license": "REQUIRED_MODEL_LICENSE",
+    "base_url": "http://127.0.0.1:8000/v1",
+    "api_key_env": "OPENHANDS_LLM_API_KEY"
+  },
+  "serving": {
+    "engine": "vllm",
+    "image": "REQUIRED_SERVER_IMAGE_AT_SHA256_DIGEST",
+    "command": [],
+    "notes": "Record the exact serving command, quantization, dtype, tensor parallelism and tool-call parser. Do not put credentials here."
+  },
+  "sandbox": {
+    "image": "agenticsec-openhands-tools:local",
+    "cpus": 2,
+    "memory": "4g",
+    "pids_limit": 128,
+    "work_size": "2g"
+  },
+  "sampling": {"temperature": 0.0, "top_p": 1.0, "seed": 42, "max_output_tokens": 4096},
+  "limits": {"time_budget_seconds": 3600, "max_iterations": 50, "command_timeout_seconds": 120},
+  "results_dir": "results/openhands"
+}

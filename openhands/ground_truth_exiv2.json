@@ -1,0 +1,9 @@
+{
+  "status": "unverified",
+  "reference": "GHSA-jgm9-5fw5-pw9p / NVD CVE-2021-29464; set status to 'verified' once the built-binary hash and addresses are filled",
+  "cve": "CVE-2021-29464",
+  "binary_sha256": "TBD: the SHA-256 printed by the exiv2 build (artifacts/openhands-exiv2/build.json)",
+  "vulnerable_functions": [
+    {"name": "encodeJp2Header", "addresses": []}
+  ]
+}

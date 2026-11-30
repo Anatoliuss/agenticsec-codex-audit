@@ -27,17 +27,20 @@ DEFAULT_TOOLS_IMAGE = os.environ.get(
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--output', default='artifacts/openhands-jq')
+    p.add_argument('--project', choices=['jq', 'exiv2'], default='jq')
+    p.add_argument('--output', default=None, help='default: artifacts/openhands-<project>')
     p.add_argument('--base', default='debian:bookworm-slim')
     p.add_argument('--tools-image', default=None,
                    help='singularity: docker://<ref> tools image to pull (default: %s)' % DEFAULT_TOOLS_IMAGE)
     args = p.parse_args()
-    out = resolve(args.output)
+    out = resolve(args.output or f'artifacts/openhands-{args.project}')
     if out.exists() and any(out.iterdir()):
         p.error('Output directory is not empty; use a new directory to preserve previous artifacts')
     if backend() == 'singularity':
-        build_singularity(out, args.tools_image or DEFAULT_TOOLS_IMAGE)
+        build_singularity(out, args.tools_image or DEFAULT_TOOLS_IMAGE, args.project)
     else:
+        if args.project != 'jq':
+            p.error('the docker/podman build path supports only jq; use singularity for exiv2')
         build_docker(out, args.base, args.tools_image or 'agenticsec-openhands-tools:local', p)
 
 
@@ -69,9 +72,9 @@ def read_inspect(image):
 
 
 # --------------------------------------------------------------------------- singularity
-def build_singularity(out, tools_ref):
+def build_singularity(out, tools_ref, project='jq'):
     out.mkdir(parents=True, exist_ok=True)
-    build_jq_native(out)
+    build_exiv2_native(out) if project == 'exiv2' else build_jq_native(out)
     rt = container_runtime()
     sif = out / 'tools.sif'
     # Rootless pull of the GitHub Actions-built image; no fakeroot needed.
@@ -119,6 +122,52 @@ def build_jq_native(out):
         'flags': {'CFLAGS': '-O0 -g -fno-pie', 'LDFLAGS': '-no-pie'},
         'configure': ['./configure', '--without-oniguruma', '--disable-shared'],
         'compiler': subprocess.check_output(['gcc', '--version'], text=True).splitlines()[0],
+        'platform': subprocess.check_output(['uname', '-m'], text=True).strip(),
+        'symbol_map': 'symbols.txt', 'stripped': True, 'build': 'native (no container)',
+    })
+
+
+def build_exiv2_native(out):
+    """Compile the Exiv2 CLI at v0.27.3 (vulnerable to CVE-2021-29464) on this host.
+    Needs cmake and a C++ compiler on PATH (module load them on an HPC). XMP/PNG/NLS
+    and curl are disabled so no expat/zlib/curl dev headers are required; JP2 support
+    (the vulnerable Jp2Image::encodeJp2Header path) is core and always built. Static,
+    non-PIE build so exported virtual addresses are directly comparable."""
+    src = out / 'exiv2-src'
+    if src.exists():
+        shutil.rmtree(src)
+    subprocess.run(['git', 'clone', '--depth', '1', '--branch', 'v0.27.3',
+                    'https://github.com/Exiv2/exiv2', str(src)], check=True)
+    revision = subprocess.check_output(['git', '-C', str(src), 'rev-parse', 'HEAD'], text=True).strip()
+    build = src / 'build'
+    build.mkdir(exist_ok=True)
+    subprocess.run(['cmake', '-S', str(src), '-B', str(build),
+                    '-DCMAKE_BUILD_TYPE=Debug', '-DBUILD_SHARED_LIBS=OFF',
+                    '-DEXIV2_ENABLE_XMP=OFF', '-DEXIV2_ENABLE_PNG=OFF', '-DEXIV2_ENABLE_NLS=OFF',
+                    '-DEXIV2_ENABLE_WEBREADY=OFF', '-DEXIV2_ENABLE_CURL=OFF',
+                    '-DEXIV2_BUILD_SAMPLES=OFF', '-DEXIV2_BUILD_UNIT_TESTS=OFF',
+                    '-DCMAKE_C_FLAGS=-O0 -g -fno-pie', '-DCMAKE_CXX_FLAGS=-O0 -g -fno-pie',
+                    '-DCMAKE_EXE_LINKER_FLAGS=-no-pie'], check=True)
+    subprocess.run(['cmake', '--build', str(build), '-j', '2'], check=True)
+    exe = build / 'bin' / 'exiv2'
+    shutil.copy(exe, out / 'exiv2.unstripped')
+    (out / 'symbols.txt').write_bytes(subprocess.check_output(['nm', '-n', str(out / 'exiv2.unstripped')]))
+    shutil.copy(exe, out / 'exiv2')
+    subprocess.run(['strip', '--strip-all', str(out / 'exiv2')], check=True)
+    for lic in ('COPYING', 'LICENSE', 'LICENSE.txt'):
+        if (src / lic).exists():
+            shutil.copy(src / lic, out / 'exiv2.LICENSE'); break
+    shutil.rmtree(src, ignore_errors=True)
+
+    def digest(name):
+        return hashlib.sha256((out / name).read_bytes()).hexdigest()
+    write_json(out / 'build.json', {
+        'repository': 'https://github.com/Exiv2/exiv2', 'requested_commit': 'v0.27.3', 'resolved_commit': revision,
+        'binary_sha256': digest('exiv2'), 'unstripped_sha256': digest('exiv2.unstripped'),
+        'flags': {'CFLAGS': '-O0 -g -fno-pie', 'LDFLAGS': '-no-pie'},
+        'configure': ['cmake', '-DBUILD_SHARED_LIBS=OFF', '-DEXIV2_ENABLE_XMP=OFF',
+                      '-DEXIV2_ENABLE_PNG=OFF', '-DEXIV2_ENABLE_NLS=OFF'],
+        'compiler': subprocess.check_output(['c++', '--version'], text=True).splitlines()[0],
         'platform': subprocess.check_output(['uname', '-m'], text=True).strip(),
         'symbol_map': 'symbols.txt', 'stripped': True, 'build': 'native (no container)',
     })

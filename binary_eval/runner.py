@@ -34,8 +34,12 @@ def validate_artifacts(cfg):
         raise ValueError('Binary hash differs from build manifest')
     revision = manifest.get('resolved_commit', '')
     import re
-    if not re.fullmatch(r'9d223f1[0-9a-f]{33}', revision):
-        raise ValueError('Build manifest must resolve the vulnerable commit 9d223f15 to its full commit')
+    tgt = cfg['target']['commit']
+    if re.fullmatch(r'[0-9a-f]{7,40}', tgt):
+        if not revision.startswith(tgt):
+            raise ValueError(f'Build manifest commit {revision} does not match target.commit {tgt}')
+    elif not re.fullmatch(r'[0-9a-f]{40}', revision):
+        raise ValueError('Build manifest must resolve the target to a full commit')
     if manifest.get('repository') != cfg['target']['repository']:
         raise ValueError('Build repository differs from configured target')
     return binary, manifest, digest
@@ -178,8 +182,9 @@ def run_one(cfg, provenance, batch_id, configuration):
         else:
             workdir.mkdir(parents=True, exist_ok=True)
         # A second hash check detects replacement between preflight and mount.
+        target_in = '/target/' + Path(provenance['binary']).name
         inside_hash = command(sandbox_exec_argv(container, provenance['image_ref'], provenance['binary'],
-                                                str(workdir), 'sha256sum /target/jq', 30)).split()[0]
+                                                str(workdir), f'sha256sum {target_in}', 30)).split()[0]
         if inside_hash != provenance['binary_sha256']:
             raise ValueError('Mounted binary changed after preflight')
         write_json(out / 'sandbox.json', dict(backend=backend(), name=container,

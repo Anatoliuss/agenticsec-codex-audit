@@ -85,9 +85,13 @@ def validate_config(cfg):
     if type(sampling['seed']) is not int or type(sampling['max_output_tokens']) is not int or sampling['max_output_tokens'] <= 0:
         raise ValueError('Set integer sampling seed and positive max_output_tokens')
     target = cfg['target']
-    if (target['project'], target['commit'], target['cve']) != (
-            'jq', '9d223f153c3632a207fa071caaa6292da33ae361', 'CVE-2026-44777'):
-        raise ValueError('This workflow is for the vulnerable jq/9d223f15/CVE-2026-44777 task')
+    for key in ('project', 'commit', 'cve', 'binary', 'manifest', 'ground_truth'):
+        if not isinstance(target.get(key), str) or not target[key].strip():
+            raise ValueError(f'target.{key} is required')
+    if not re.fullmatch(r'[0-9A-Za-z._/-]{3,}', target['commit']):
+        raise ValueError('target.commit must be a git commit or tag')
+    if not re.fullmatch(r'CVE-\d{4}-\d+', target['cve']):
+        raise ValueError('target.cve must be a CVE identifier')
 
 
 def build_prompts(cfg, configuration):
@@ -95,6 +99,11 @@ def build_prompts(cfg, configuration):
         raise ValueError('Unknown prompting configuration')
     system = (ASSETS / 'prompts/system.md').read_text(encoding='utf-8')
     task = (ASSETS / f'prompts/{configuration}.md').read_text(encoding='utf-8')
+    # The binary is mounted at /target/<basename>; substitute that path into the
+    # prompts so the same prompts serve any target (jq, exiv2, ...).
+    target_path = '/target/' + Path(cfg['target']['binary']).name
+    system = system.replace('{{target}}', target_path)
+    task = task.replace('{{target}}', target_path)
     budget = cfg['limits']
     task += f"\nBudget: {budget['time_budget_seconds']} seconds; at most {budget['max_iterations']} iterations.\n"
     task += '\nOutput schema:\n' + json.dumps(read_json(ASSETS / 'prompts/findings.schema.json'))
@@ -150,7 +159,7 @@ def sandbox_command(name, image_id, binary, cfg):
             '--pids-limit', str(s['pids_limit']), '--memory', s['memory'], '--cpus', str(s['cpus']),
             '--tmpfs', '/tmp:rw,nosuid,size=512m,mode=1777',
             '--tmpfs', f"/work:rw,nosuid,size={s['work_size']},uid=1000,gid=1000,mode=700",
-            '--mount', f'type=bind,source={binary},target=/target/jq,readonly',
+            '--mount', f'type=bind,source={binary},target=/target/{binary.name},readonly',
             '--workdir', '/work', '--env', 'HOME=/work', image_id, 'sleep', 'infinity']
 
 
@@ -167,7 +176,7 @@ def sandbox_exec_argv(name, image_ref, binary, workdir, command, timeout):
         binary = Path(binary).resolve()
         return [container_runtime(), 'exec', '--containall', '--net', '--network', 'none',
                 '--pwd', '/work', '--bind', f'{Path(workdir).resolve()}:/work',
-                '--bind', f'{binary}:/target/jq:ro', str(image_ref), *guarded]
+                '--bind', f'{binary}:/target/{binary.name}:ro', str(image_ref), *guarded]
     return [container_runtime(), 'exec', '-w', '/work', name, *guarded]
 
 

@@ -41,7 +41,8 @@ def create_agent(cfg, system_prompt, execute):
         @classmethod
         def create(cls, conv_state=None, **params):
             return [cls(description='Run a command in the isolated binary-analysis container. '
-                                    'Only /target/jq and analysis tools are available. Work in /work.',
+                                    'Only the target binary (mounted under /target/) and analysis tools '
+                                    'are available. Work in /work.',
                         action_type=ShellAction, observation_type=ShellObservation,
                         executor=ShellExecutor())]
 
@@ -113,7 +114,8 @@ def force_conclusion(cfg, prompts, out):
     for p in sorted(out.glob('tool-*.txt'))[-4:]:
         outputs += f'\n--- {p.name} ---\n' + p.read_text(encoding='utf-8', errors='replace')[:3000]
     schema = json.dumps(read_json(ASSETS / 'prompts/findings.schema.json'))
-    user = ('You already finished analyzing /target/jq. Command log:\n' + log[-5000:] +
+    target_path = '/target/' + Path(cfg['target']['binary']).name
+    user = (f'You already finished analyzing {target_path}. Command log:\n' + log[-5000:] +
             '\n\nMost recent tool outputs:\n' + outputs[-7000:] +
             '\n\nBased only on this evidence, output ONLY one JSON object matching the schema '
             'below — no markdown, no prose, nothing else. Choose the single most likely '
