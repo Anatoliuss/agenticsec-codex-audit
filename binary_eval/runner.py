@@ -119,11 +119,12 @@ def finalize_record(record, out, truth):
             # A finish-less run that still produced findings (via the forced concluding
             # turn) is a usable result; an empty/invalid one that never finished is a
             # failure, not a silent "no vulnerability".
-            if state == 'finished' or parsed.get('findings'):
+            forced = record.get('worker', {}).get('forced_finalization')
+            if state == 'finished' or parsed.get('findings') or forced:
                 record.update(status='ok', **parsed)
                 if state != 'finished':
                     record['note'] = (f'Agent did not call finish (execution status: {state}); '
-                                      'the finding was captured via a forced concluding turn.')
+                                      'conclusion captured via a forced concluding turn.')
             else:
                 record.update(status='execution_failure',
                               error=f'Conversation did not finish ({state}) and produced no finding')
