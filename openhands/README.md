@@ -3,8 +3,11 @@
 This is an **additional workflow**. The project's original Codex identity,
 `audit.py`, `config.json`, prompts, samples, judge and results remain in place.
 Use the root README for Codex source auditing. Use this guide for the attached
-OpenHands task: jq at `f58787c`, task-provided `CVE-2026-44777`, `CWE-674`,
-annotation row 4. These task identifiers have not been independently validated.
+OpenHands task. Two binaries are assigned: **jq** at the vulnerable commit
+`9d223f15…` (task-provided `CVE-2026-44777`, `CWE-674`, annotation row 4) and
+**Exiv2** at `v0.27.3` (`CVE-2021-29464`, `Jp2Image::encodeJp2Header`). The jq task
+identifiers have not been independently validated; verify each binary's annotation
+before scoring.
 
 ## What is implemented
 
@@ -61,15 +64,17 @@ workspace. It is ignored by Git; do not reuse it as a Linux virtual environment.
 ## 1. Build the target and fixed tools
 
 ```bash
-python -m binary_eval.build
+python -m binary_eval.build                  # jq (default project)
+python -m binary_eval.build --project exiv2  # Exiv2
 ```
 
 This command downloads upstream sources and dependencies **only in the build**.
 It resolves the base image to a digest, builds linux/amd64 artifacts into
-`artifacts/openhands-jq`, and records the analysis image's immutable ID in
+`artifacts/openhands-<project>`, and records the analysis image's immutable ID in
 `build.json`. It refuses a nonempty output directory. Do not mix artifacts from
-different builds. The build resolves the task's short commit and fails if it
-does not resolve to a full commit with prefix `f58787c`.
+different builds. `--project jq` resolves the **vulnerable** commit `9d223f15…` (not
+the fixed `f58787c`) and fails if the resolved commit does not match; `--project exiv2`
+builds the Exiv2 CLI at `v0.27.3`.
 
 APT dependencies are resolved at image-build time and inventoried. Retain the
 built images for exact reuse; rebuilding later can resolve different packages.
@@ -140,6 +145,11 @@ is reported as `unverified_ground_truth`, never as a miss. Exploratory runs may
 be collected first; `report` reevaluates saved findings against the current
 annotation without changing original run records.
 
+Exiv2 uses `openhands/ground_truth_exiv2.json` the same way (`CVE-2021-29464`,
+`Jp2Image::encodeJp2Header`). `report` scores each run against its own target's
+ground-truth file, so a single invocation can score both binaries once their
+annotations are verified.
+
 ## 4. Preview, check, then run
 
 ```bash
@@ -182,7 +192,7 @@ results/openhands/runs/<batch>__<configuration>/
 results/openhands/reports/
   comparison.json   machine-readable pairing and assessments
   comparison.md     aggregate comparison and qualitative per-run sections
-  jq_f58787c.md      per-sample report
+  <sample_id>.md    per-sample report (e.g. jq_CVE-2026-44777.md, exiv2_CVE-2021-29464.md)
   <run>.md          per-run findings and limitations
 ```
 

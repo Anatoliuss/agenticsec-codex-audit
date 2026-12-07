@@ -191,14 +191,18 @@ def comparison_key(cfg, binary_hash, image_id, system_prompt):
                             schema=read_json(ASSETS / 'prompts/findings.schema.json')))
 
 
-def assess(status, findings, truth, binary_hash):
+def assess(status, findings, truth, binary_hash, expected_cve=None):
     result = dict(known_function_status='not_evaluated', matches=[],
                   other_findings=[dict(id=f['id'], flag='manual_validation_required') for f in findings])
     if status != 'ok':
         return result
     functions = truth.get('vulnerable_functions', [])
+    # The ground-truth file must correspond to the target under evaluation: its CVE
+    # must equal the target's declared CVE (when one is supplied). This keeps scoring
+    # honest for ANY binary (jq, exiv2, ...), not a single hardcoded CVE, and stops a
+    # ground-truth file for one target being scored against another.
     if (truth.get('status') != 'verified' or not truth.get('reference') or not functions
-            or truth.get('cve') != 'CVE-2026-44777'
+            or (expected_cve is not None and truth.get('cve') != expected_cve)
             or truth.get('binary_sha256') != binary_hash):
         result['known_function_status'] = 'unverified_ground_truth'
         return result

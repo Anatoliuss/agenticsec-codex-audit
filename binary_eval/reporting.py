@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from .core import assess, read_json, write_json
+from .core import assess, read_json, resolve, write_json
 
 
 def location(f):
@@ -76,28 +76,30 @@ def run_markdown(run):
     return '\n'.join(lines)
 
 
-def generate_reports(results_dir, truth=None):
-    root = Path(results_dir)
-    paths = sorted((root / 'runs').glob('*/run.json'))
-    if not paths:
-        raise ValueError('No OpenHands run records found; nothing to report')
-    reports = root / 'reports'
-    reports.mkdir(parents=True, exist_ok=True)
-    runs, batches = [], defaultdict(list)
-    for path in paths:
-        run = read_json(path)
-        if 'assessment' not in run:
-            run.update(status='interrupted', findings=[], error='Run record was not finalized')
-            run['assessment'] = assess('interrupted', [], {}, run['provenance']['binary_sha256'])
-        if truth is not None:
-            run['ground_truth'] = truth
-            run['assessment'] = assess(run['status'], run['findings'], truth, run['provenance']['binary_sha256'])
-        runs.append(run)
-        batches[run['batch_id']].append(run)
-        (reports / f"{run['run_id']}.md").write_text(run_markdown(run), encoding='utf-8')
-    comparisons = {batch: compare_runs(items) for batch, items in batches.items()}
+def _targets_line(runs):
+    seen, parts = set(), []
+    for r in runs:
+        t = r.get('config', {}).get('target', {})
+        key = (t.get('project'), t.get('commit'))
+        if t.get('project') and key not in seen:
+            seen.add(key)
+            parts.append(f"{t['project']} @ {t.get('commit', 'unknown')}")
+    targets = ', '.join(parts) if parts else 'see per-run records'
+    return f'Target(s): {targets}. Codex source-audit results remain separate.'
+
+
+def sample_id(run):
+    if run.get('sample_id'):
+        return run['sample_id']
+    t = run.get('config', {}).get('target', {})
+    if t.get('project') and t.get('cve'):
+        return f"{t['project']}_{t['cve']}"
+    return 'unknown_sample'
+
+
+def render_report(runs, comparisons):
     lines = ['# OpenHands binary evaluation — agenticsec-codex-audit', '',
-             'Target: jq at f58787c. Codex source-audit results remain separate.', '',
+             _targets_line(runs), '',
              '| Run | Configuration | Status | Known function | Seconds | Commands |',
              '|---|---|---|---|---:|---:|']
     for r in runs:
@@ -125,9 +127,54 @@ def generate_reports(results_dir, truth=None):
               'Per-run sections below retain missed functions, other-function candidates, evidence gaps, '
               'malformed-response excerpts, and execution failures for qualitative review.', '']
     lines.extend(run_markdown(r) for r in runs)
-    content = '\n'.join(lines)
-    (reports / 'comparison.md').write_text(content, encoding='utf-8')
-    (reports / 'jq_f58787c.md').write_text(content, encoding='utf-8')
+    return '\n'.join(lines)
+
+
+def generate_reports(results_dir, truth=None):
+    root = Path(results_dir)
+    paths = sorted((root / 'runs').glob('*/run.json'))
+    if not paths:
+        raise ValueError('No OpenHands run records found; nothing to report')
+    reports = root / 'reports'
+    reports.mkdir(parents=True, exist_ok=True)
+    runs, batches = [], defaultdict(list)
+    for path in paths:
+        run = read_json(path)
+        expected_cve = run.get('config', {}).get('target', {}).get('cve')
+        if 'assessment' not in run:
+            run.update(status='interrupted', findings=[], error='Run record was not finalized')
+            run['assessment'] = assess('interrupted', [], {}, run['provenance']['binary_sha256'], expected_cve)
+        # Each run is scored against ITS OWN target ground truth: the CLI truth override
+        # when its CVE matches, otherwise the ground-truth file the run's config names,
+        # re-read now so a freshly verified annotation takes effect without re-running the
+        # agent. So a single `report` call scores every target from its own annotation, and
+        # one target's truth never clobbers another's.
+        run_truth = None
+        if truth is not None and (expected_cve is None or truth.get('cve') == expected_cve):
+            run_truth = truth
+        else:
+            gt_path = run.get('config', {}).get('target', {}).get('ground_truth')
+            if gt_path and resolve(gt_path).exists():
+                run_truth = read_json(resolve(gt_path))
+        if run_truth is not None:
+            run['ground_truth'] = run_truth
+            run['assessment'] = assess(run['status'], run['findings'], run_truth,
+                                       run['provenance']['binary_sha256'], expected_cve)
+        runs.append(run)
+        batches[run['batch_id']].append(run)
+        (reports / f"{run['run_id']}.md").write_text(run_markdown(run), encoding='utf-8')
+    comparisons = {batch: compare_runs(items) for batch, items in batches.items()}
+    (reports / 'comparison.md').write_text(render_report(runs, comparisons), encoding='utf-8')
+    # One per-sample report per distinct target, so jq and exiv2 never overwrite each other.
+    samples = defaultdict(list)
+    for r in runs:
+        samples[sample_id(r)].append(r)
+    for sid, items in samples.items():
+        sub_batches = defaultdict(list)
+        for r in items:
+            sub_batches[r['batch_id']].append(r)
+        sub_comparisons = {b: compare_runs(x) for b, x in sub_batches.items()}
+        (reports / f'{sid}.md').write_text(render_report(items, sub_comparisons), encoding='utf-8')
     write_json(reports / 'comparison.json', dict(
         comparisons=comparisons,
         statuses=dict(Counter(r['status'] for r in runs)),

@@ -145,8 +145,9 @@ def finalize_record(record, out, truth):
             import re
             if not re.fullmatch(r'tool-\d{4,}\.txt', ref) or not (out / ref).is_file():
                 record['evidence_issues'].append(dict(finding=f['id'], reference=ref, issue='unverified_reference'))
+    expected_cve = record.get('config', {}).get('target', {}).get('cve')
     record['assessment'] = assess(record['status'], record['findings'], truth,
-                                  record['provenance']['binary_sha256'])
+                                  record['provenance']['binary_sha256'], expected_cve)
     record['ground_truth'] = truth
     return record
 
@@ -160,9 +161,12 @@ def run_one(cfg, provenance, batch_id, configuration):
     write_json(out / 'prompts.json', prompts)
     truth_path = resolve(cfg['target']['ground_truth'])
     truth = read_json(truth_path) if truth_path.exists() else {}
+    # Sample id is derived from the target (project + CVE), matching the annotation
+    # ids, so jq and exiv2 runs are distinguishable in records and per-sample reports.
+    sample_id = f"{cfg['target']['project']}_{cfg['target']['cve']}"
     record = dict(run_id=run_id, batch_id=batch_id, backend='openhands',
                   project_identity='agenticsec-codex-audit', configuration=configuration,
-                  sample_id='jq_f58787c', started_at=datetime.now(timezone.utc).isoformat(),
+                  sample_id=sample_id, started_at=datetime.now(timezone.utc).isoformat(),
                   config=cfg, prompts=prompts, provenance=provenance,
                   comparison_key=comparison_key(cfg, provenance['binary_sha256'], provenance['image_id'], prompts['system']),
                   status='input_failure', error=None, exit_code=None,

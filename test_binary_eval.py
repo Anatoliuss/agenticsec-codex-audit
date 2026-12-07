@@ -176,6 +176,7 @@ class BinaryEvaluationTests(unittest.TestCase):
                 (out / 'tools.jsonl').write_text('{}\n')
                 rec = dict(run_id=run_id, batch_id='batch', configuration=configuration,
                            comparison_key='A', status='completed', runtime_seconds=2,
+                           sample_id='jq_CVE-2026-44777',
                            worker={'execution_status': 'finished'}, provenance={'binary_sha256': 'a' * 64})
                 rec = finalize_record(rec, out, {})
                 self.assertEqual(rec['status'], 'ok')
@@ -185,7 +186,7 @@ class BinaryEvaluationTests(unittest.TestCase):
             summary = json.loads((report.parent / 'comparison.json').read_text())
             self.assertEqual(summary['comparisons']['batch']['overlap'], ['0x401000'])
             self.assertIn('unverified_ground_truth', report.read_text())
-            self.assertTrue((report.parent / 'jq_f58787c.md').exists())
+            self.assertTrue((report.parent / 'jq_CVE-2026-44777.md').exists())
 
     def test_serving_token_budget_flags_are_not_mistaken_for_credentials(self):
         cfg = config()
@@ -193,10 +194,21 @@ class BinaryEvaluationTests(unittest.TestCase):
         validate_config(cfg)
 
     def test_ground_truth_other_cve_is_not_accepted(self):
+        # A ground-truth file whose CVE differs from the target's must not be scored.
         truth = dict(status='verified', binary_sha256='a' * 64, reference='wrong row',
                      cve='CVE-2020-0001', vulnerable_functions=[dict(name='sub_401000', addresses=[])])
-        self.assertEqual(assess('ok', [finding()], truth, 'a' * 64)['known_function_status'],
+        self.assertEqual(assess('ok', [finding()], truth, 'a' * 64, 'CVE-2026-44777')['known_function_status'],
                          'unverified_ground_truth')
+
+    def test_matching_non_jq_cve_is_scored(self):
+        # The scorer is not jq-specific: a verified ground truth whose CVE matches the
+        # target (here exiv2's CVE) is scored normally, not rejected as unverified.
+        truth = dict(status='verified', binary_sha256='a' * 64, reference='exiv2 advisory',
+                     cve='CVE-2021-29464',
+                     vulnerable_functions=[dict(name='sub_401000', addresses=['0x401000'])])
+        result = assess('ok', [finding()], truth, 'a' * 64, 'CVE-2021-29464')
+        self.assertEqual(result['known_function_status'], 'located')
+        self.assertEqual(result['matches'][0]['method'], 'address')
 
     def test_truncated_metrics_preserve_timeout_record(self):
         with tempfile.TemporaryDirectory() as tmp:

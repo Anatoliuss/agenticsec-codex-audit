@@ -28,11 +28,16 @@ export SINGULARITY_TMPDIR=/scratch/$USER/.singularity-tmp
 export OPENHANDS_LLM_API_KEY=local-dummy
 mkdir -p "$HF_HOME" "$SINGULARITY_CACHEDIR" "$SINGULARITY_TMPDIR"
 
-# --- build the target binary at the configured commit (jq native + pull tools image) ---
-# Needs the compiler modules; done before serving so the vulnerable binary exists.
-module load gcc autoconf automake libtool bison flex git 2>/dev/null || true
-rm -rf artifacts/openhands-jq
-python -m binary_eval.build || { echo "build failed; see log above"; exit 1; }
+# --- build the target binary at the configured commit (native build + pull tools image) ---
+# Project (jq|exiv2) and artifacts dir are read FROM the config, so this one script
+# builds and runs EITHER assigned binary. Needs the compiler modules (autotools/bison/
+# flex for jq; cmake + a C++ compiler for exiv2); done before serving so it exists.
+PROJECT=$(python -c "import json;print(json.load(open('$CONFIG'))['target']['project'])")
+ARTDIR=$(python -c "import json,os;print(os.path.dirname(json.load(open('$CONFIG'))['target']['binary']))")
+echo "Project:  $PROJECT    Artifacts dir: $ARTDIR"
+module load gcc autoconf automake libtool bison flex git cmake 2>/dev/null || true
+rm -rf "$ARTDIR"
+python -m binary_eval.build --project "$PROJECT" || { echo "build failed; see log above"; exit 1; }
 module purge 2>/dev/null || true   # clear modules so the vLLM container compiler stays clean
 
 # --- read model id/revision FROM the config so the server matches it exactly ---

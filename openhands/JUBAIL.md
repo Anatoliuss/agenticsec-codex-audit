@@ -1,8 +1,8 @@
-# Running the jq/OpenHands evaluation on an HPC with Singularity (NYU Jubail)
+# Running the jq + Exiv2 OpenHands evaluation on an HPC with Singularity (NYU Jubail)
 
 This cluster has **Singularity only** (no Docker/Podman) and **no fakeroot**, so:
 - the analysis **tools image is built once by GitHub Actions** and you `singularity pull` it;
-- the **jq binary is compiled natively** on a node (no container);
+- the **target binary (jq / Exiv2) is compiled natively** on a node (no container);
 - the sandbox runs with `singularity exec --net --network none`.
 
 The Docker/Podman path is unchanged; this file is only for the Singularity case.
@@ -50,20 +50,29 @@ mkdir -p "$SINGULARITY_CACHEDIR" "$SINGULARITY_TMPDIR"
 module load gcc autoconf automake libtool bison flex git || true   # names vary; load what jq needs
 ```
 
-## 3. Build the target (native jq + pull tools image)
+## 3. Build the target (native build + pull tools image)
 
 ```bash
-module load gcc autoconf automake libtool bison flex git || true  # re-load if you ran `module purge` to serve
-rm -rf artifacts/openhands-jq        # build refuses a non-empty output dir; skip on a first run
-python -m binary_eval.build
+module load gcc autoconf automake libtool bison flex git cmake || true  # re-load if you ran `module purge` to serve
+# jq (default project), built at the VULNERABLE commit 9d223f15 (not the fixed f58787c):
+rm -rf artifacts/openhands-jq         # build refuses a non-empty output dir; skip on a first run
+python -m binary_eval.build           # same as: --project jq
+# Exiv2 (second assigned binary), built at v0.27.3:
+rm -rf artifacts/openhands-exiv2
+python -m binary_eval.build --project exiv2
 ```
 
-This compiles jq at `f58787c` natively and pulls the tools image into
-`artifacts/openhands-jq/tools.sif`. Re-run it after the CI image rebuild so the
-new `.sif` (now with Ghidra/radare2/valgrind) matches `build.json`'s `tools_image_id`.
-The native jq build needs the gcc modules; if you already ran Step 4's `module
-purge` to serve vLLM, re-load them first (the running server is unaffected). If the native build fails, it's a missing
-build tool — `module avail` to find the right module names and re-`module load`.
+`--project jq` compiles jq at the **vulnerable** commit `9d223f15…` (building the
+fixed `f58787c` yields a patched binary with no bug); `--project exiv2` compiles the
+Exiv2 CLI at `v0.27.3`. Each writes its stripped binary + `build.json` under
+`artifacts/openhands-<project>/` and pulls the tools image into
+`artifacts/openhands-<project>/tools.sif`. Re-run after a CI image rebuild so the
+new `.sif` (now with Ghidra 12.1.2/radare2/valgrind) matches `build.json`'s
+`tools_image_id`. The jq build needs the autotools/bison/flex modules; the Exiv2
+build needs `cmake` + a C++ compiler. If you already ran Step 4's `module purge` to
+serve vLLM, re-load them first (the running server is unaffected). A native build
+failure is usually a missing build tool — `module avail` to find the right module
+names and re-`module load`.
 
 ## 4. Serve Qwen with vLLM (Singularity, in the background)
 
@@ -138,14 +147,52 @@ json.dump(c, open(f,"w"), indent=2); print("patched config.local.json")
 PY
 ```
 
+Then make the **Exiv2** config the same way — same served model, its own `.sif`
+(reuses `$REVISION` and `$IMAGE_DIGEST` from above, so run this in the same shell):
+
+```bash
+cp openhands/config.exiv2.example.json openhands/config.exiv2.local.json
+python - <<PY
+import json
+f="openhands/config.exiv2.local.json"; c=json.load(open(f))
+c["model"].update(id="Qwen/Qwen3.6-35B-A3B-FP8", revision="$REVISION",
+                  license="Apache-2.0", base_url="http://127.0.0.1:8000/v1")
+c["serving"].update(engine="vllm", image="$IMAGE_DIGEST",
+    notes="Qwen3.6-35B-A3B MoE (35B total / ~3B active), FP8 on one 80GB H100, dtype auto, TP=1, 32k ctx, --tool-call-parser qwen3_coder + --reasoning-parser qwen3",
+    command="--model Qwen/Qwen3.6-35B-A3B-FP8 --revision $REVISION --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3 --max-model-len 32768 --enforce-eager".split())
+c["sandbox"]["image"]="artifacts/openhands-exiv2/tools.sif"   # the exiv2 build's pulled .sif
+json.dump(c, open(f,"w"), indent=2); print("patched config.exiv2.local.json")
+PY
+```
+
 ## 6. Run → the deliverables
+
+Interactively, per binary (jq then Exiv2; both reuse the one served model):
 
 ```bash
 export OPENHANDS_LLM_API_KEY=local-dummy
+# jq
 python -m binary_eval preflight --config openhands/config.local.json
-python -m binary_eval run --config openhands/config.local.json
-python -m binary_eval report --config openhands/config.local.json
+python -m binary_eval run       --config openhands/config.local.json
+python -m binary_eval report    --config openhands/config.local.json
+# Exiv2 (its build + .sif from Step 3 must exist)
+python -m binary_eval preflight --config openhands/config.exiv2.local.json
+python -m binary_eval run       --config openhands/config.exiv2.local.json
+python -m binary_eval report    --config openhands/config.exiv2.local.json
 ```
+
+Or unattended via SLURM — **one job per binary**; each reads `target.project` from
+its config, builds the right binary, serves the model, runs both configurations
+(zero-shot + existence-hinted) and reports, then stops the server:
+
+```bash
+sbatch openhands/run_eval.sbatch openhands/config.local.json         # jq
+sbatch openhands/run_eval.sbatch openhands/config.exiv2.local.json   # Exiv2
+```
+
+Both targets share one `results/openhands/` tree; `report` writes a per-sample file
+for each (`jq_CVE-2026-44777.md`, `exiv2_CVE-2021-29464.md`) plus the combined
+`comparison.md`, and scores every run against its own target's ground-truth file.
 
 ## 7. Check
 
@@ -171,7 +218,16 @@ cat results/openhands/reports/comparison.md
 - **Tools image is larger now** (headless Ghidra + JDK ≈ 0.5 GB on top of radare2/
   valgrind/angr); the first `singularity pull` of `tools.sif` takes longer. The
   build downloads a pinned Ghidra 12.1.2 release and verifies its sha256.
-- **Ground truth:** runs work without it; you still need row 4 to score a confirmed
-  hit. Fill `openhands/ground_truth.json`, then re-run `report` (it re-scores saved runs).
+- **Ground truth:** runs work without it; you still need the verified annotation to
+  score a confirmed hit. Fill `openhands/ground_truth.json` (jq) and
+  `openhands/ground_truth_exiv2.json` (Exiv2) with the verified `reference`, the exact
+  built-binary `binary_sha256` (copy it from each `artifacts/openhands-<project>/build.json`),
+  and `vulnerable_functions` as `[{"name": "...", "addresses": ["0x..."]}]`. Get the
+  addresses from the unstripped symbol map the build wrote, e.g.
+  `grep -i encodeJp2Header artifacts/openhands-exiv2/symbols.txt` (jq: grep the module
+  loader / import-resolution symbols in `artifacts/openhands-jq/symbols.txt`). Confirm
+  the real sink against the unstripped binary — do not guess it from the CWE. Set
+  `"status": "verified"`, then re-run `report`: it re-scores saved runs against each
+  target's own ground-truth file, no agent re-run needed.
 - **Singularity version** here is 3.6.4; if `--net` is rejected at run time, tell me and
   we'll drop hard network isolation and record it as prompt-enforced.
