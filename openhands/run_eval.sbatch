@@ -1,14 +1,19 @@
 #!/bin/bash
 # Unattended OpenHands binary-eval run on Jubail (Singularity + vLLM on one H100).
-# Usage:  sbatch openhands/run_eval.sbatch [path/to/config.local.json]
+# Usage:  sbatch openhands/run_eval.sbatch [path/to/config.local.json] [zero_shot|existence_hinted]
 # Serves the model named in the config, waits for it, runs preflight+run+report,
 # then stops the server. Survives SSH disconnects (that is why we use sbatch).
+# Walltime is 03:00:00: one binary runs BOTH configurations here (build + vLLM serve
+# + 2 agent runs + report). Two configurations plus Ghidra decompilation did not fit
+# the old 2h wall and were killed at the limit; 3h leaves margin while still being
+# short enough to backfill onto an H100. (Pass a 2nd arg to run a single
+# configuration in ~half the time if you want results to land sooner on a busy queue.)
 #SBATCH --job-name=oh-bineval
 #SBATCH --partition=nvidia
 #SBATCH --gres=gpu:h100:1
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=48G
-#SBATCH --time=02:00:00
+#SBATCH --time=03:00:00
 #SBATCH --output=oh-bineval-%j.log
 set -uo pipefail
 
