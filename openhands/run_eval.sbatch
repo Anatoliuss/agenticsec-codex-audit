@@ -6,11 +6,20 @@
 # Walltime is 03:00:00: one binary runs BOTH configurations here (build + vLLM serve
 # + 2 agent runs + report). Two configurations plus Ghidra decompilation did not fit
 # the old 2h wall and were killed at the limit; 3h leaves margin while still being
-# short enough to backfill onto an H100. (Pass a 2nd arg to run a single
-# configuration in ~half the time if you want results to land sooner on a busy queue.)
+# short enough to backfill. (Pass a 2nd arg to run a single configuration in ~half the time.)
+#
+# GPU selection: do NOT pin gpu:h100. The nvidia partition has only ~2 general-access
+# H100 nodes (cn272/cn273), so pinning H100 parks the job behind a multi-day queue while
+# ~20 idle 80 GB A100 nodes go unused. Instead request ANY single GPU with >=80 GB via a
+# feature constraint: the 35B-A3B-FP8 model needs 80 GB and runs on A100-80G, H100 and
+# H200 (natively on the Hopper cards; through vLLM's FP8-Marlin weight-only path on the
+# Ampere A100s). The constraint excludes the 40 GB A100s (cn001-009) and the V100s, which
+# are too small. To force a specific card, override on the CLI, e.g.
+#   sbatch --gres=gpu:h100:1 --constraint= openhands/run_eval.sbatch <config>
 #SBATCH --job-name=oh-bineval
 #SBATCH --partition=nvidia
-#SBATCH --gres=gpu:h100:1
+#SBATCH --gres=gpu:1
+#SBATCH --constraint="80g|h100|h200"
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=48G
 #SBATCH --time=03:00:00
