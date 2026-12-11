@@ -50,6 +50,21 @@ PROJECT=$(python -c "import json;print(json.load(open('$CONFIG'))['target']['pro
 ARTDIR=$(python -c "import json,os;print(os.path.dirname(json.load(open('$CONFIG'))['target']['binary']))")
 echo "Project:  $PROJECT    Artifacts dir: $ARTDIR"
 module load gcc autoconf automake libtool bison flex git cmake 2>/dev/null || true
+# `module load` above is best-effort (|| true): if a module name differs on this cluster
+# it silently no-ops, and the missing tool then surfaces as a confusing Python traceback
+# deep inside the build (e.g. FileNotFoundError: 'autoreconf'). Check the tools THIS
+# project needs up front and, if any are missing, say exactly how to install them.
+NEED="gcc g++ make git"
+if [ "$PROJECT" = "exiv2" ]; then NEED="$NEED cmake"; else NEED="$NEED autoreconf automake libtool bison flex"; fi
+MISSING=""
+for t in $NEED; do command -v "$t" >/dev/null 2>&1 || MISSING="$MISSING $t"; done
+if [ -n "$MISSING" ]; then
+  echo "ERROR: required build tools not found:$MISSING"
+  echo "Load the right modules (try: module avail autoconf cmake) or install them into the"
+  echo "active conda env, e.g.:"
+  echo "  conda install -y -c conda-forge autoconf automake libtool pkg-config make bison flex cmake"
+  exit 1
+fi
 rm -rf "$ARTDIR"
 python -m binary_eval.build --project "$PROJECT" || { echo "build failed; see log above"; exit 1; }
 module purge 2>/dev/null || true   # clear modules so the vLLM container compiler stays clean
