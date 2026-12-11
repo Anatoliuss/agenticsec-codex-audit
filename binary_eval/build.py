@@ -142,6 +142,10 @@ def build_exiv2_native(out):
     build = src / 'build'
     build.mkdir(exist_ok=True)
     subprocess.run(['cmake', '-S', str(src), '-B', str(build),
+                    # exiv2 v0.27.3 declares cmake_minimum_required(VERSION <3.5); CMake 4.x
+                    # removed that compatibility and refuses to configure. This flag tells
+                    # CMake to apply a 3.5 policy level so the old project still configures.
+                    '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
                     '-DCMAKE_BUILD_TYPE=Debug', '-DBUILD_SHARED_LIBS=OFF',
                     '-DEXIV2_ENABLE_XMP=OFF', '-DEXIV2_ENABLE_PNG=OFF', '-DEXIV2_ENABLE_NLS=OFF',
                     '-DEXIV2_ENABLE_WEBREADY=OFF', '-DEXIV2_ENABLE_CURL=OFF',
