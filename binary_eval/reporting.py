@@ -38,10 +38,15 @@ def run_markdown(run):
     tokens = f"{usage.get('prompt_tokens')} input / {usage.get('completion_tokens')} output" if usage else 'unavailable'
     lines = [f"## {run['configuration']} — {run['run_id']}", '',
              f"Status: **{run['status']}**. Runtime: {run.get('runtime_seconds', 'unavailable')} s. "
-             f"Tokens: {tokens}. Sandbox commands: {run.get('tool_calls', 0)}. "
+             f"Tokens: {tokens}. Sandbox commands: {run.get('tool_calls', 0)} "
+             f"(Ghidra decompile calls: {run.get('ghidra_calls', 0)}). "
              f"All SDK tool calls: {run.get('sdk_tool_calls', 0)}.", '',
              f"Known function: **{assessment['known_function_status']}**.", '',
              f"Evidence and raw trajectory: `../runs/{run['run_id']}/`.", '']
+    if run.get('tool_calls') and not run.get('ghidra_calls'):
+        lines += ['> **Ghidra was not invoked in this run**, though the method requires headless '
+                  'Ghidra decompilation. Treat any findings here as surface-level and not grounded '
+                  'in decompiled code.', '']
     if run.get('error'):
         lines += [f"Execution/input issue: {run['error']}", '']
     if run.get('summary'):
@@ -100,11 +105,11 @@ def sample_id(run):
 def render_report(runs, comparisons):
     lines = ['# OpenHands binary evaluation — agenticsec-codex-audit', '',
              _targets_line(runs), '',
-             '| Run | Configuration | Status | Known function | Seconds | Commands |',
-             '|---|---|---|---|---:|---:|']
+             '| Run | Configuration | Status | Known function | Seconds | Commands | Ghidra |',
+             '|---|---|---|---|---:|---:|---:|']
     for r in runs:
         values = [r['run_id'], r['configuration'], r['status'], r['assessment']['known_function_status'],
-                  r.get('runtime_seconds', 'unavailable'), r.get('tool_calls', 0)]
+                  r.get('runtime_seconds', 'unavailable'), r.get('tool_calls', 0), r.get('ghidra_calls', 0)]
         lines.append('| ' + ' | '.join(cell(v) for v in values) + ' |')
     lines += ['', '## Paired comparisons', '']
     for batch, comparison in comparisons.items():

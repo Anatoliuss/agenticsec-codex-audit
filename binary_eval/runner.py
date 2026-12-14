@@ -96,7 +96,7 @@ def finalize_record(record, out, truth):
     out = Path(out)
     raw = (out / 'final.txt').read_text(encoding='utf-8') if (out / 'final.txt').exists() else ''
     record.update(raw_findings=raw, summary=None, findings=[], token_usage=None,
-                  tool_calls=0, sdk_tool_calls=0, evidence_issues=[])
+                  tool_calls=0, sdk_tool_calls=0, ghidra_calls=0, evidence_issues=[])
     if (out / 'metrics.json').exists():
         try:
             metrics = read_json(out / 'metrics.json')
@@ -107,7 +107,19 @@ def finalize_record(record, out, truth):
         except (OSError, ValueError, AttributeError) as exc:
             record['metrics_error'] = f'Partial metrics unavailable: {exc}'
     if (out / 'tools.jsonl').exists():
-        record['tool_calls'] = len((out / 'tools.jsonl').read_text(encoding='utf-8').splitlines())
+        tool_lines = (out / 'tools.jsonl').read_text(encoding='utf-8').splitlines()
+        record['tool_calls'] = len(tool_lines)
+        # Count sandbox commands that actually invoked headless Ghidra. The method REQUIRES
+        # Ghidra decompilation; a run that produced findings with zero Ghidra calls did only
+        # surface-level analysis, so surfacing this count makes that visible in the report.
+        for line in tool_lines:
+            try:
+                cmd = json.loads(line).get('command', '') or ''
+            except json.JSONDecodeError:
+                continue
+            low = cmd.lower()
+            if 'ghidra-headless' in low or 'analyzeheadless' in low:
+                record['ghidra_calls'] += 1
     if (out / 'events.jsonl').exists():
         for line in (out / 'events.jsonl').read_text(encoding='utf-8').splitlines():
             try:
