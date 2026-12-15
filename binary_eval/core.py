@@ -174,7 +174,13 @@ def sandbox_exec_argv(name, image_ref, binary, workdir, command, timeout):
     guarded = ['timeout', '--signal=TERM', '--kill-after=2', str(timeout), 'bash', '-c', command]
     if backend() == 'singularity':
         binary = Path(binary).resolve()
+        # Ghidra and the JVM need a writable HOME (~/.ghidra) and temp dir. Under
+        # --containall those default to contained/read-only paths, which made headless
+        # Ghidra fail (reported as HOME restrictions, an empty project, or no post-script
+        # output). Only /work is writable, so point HOME, TMPDIR and the JVM temp dir there.
         return [container_runtime(), 'exec', '--containall', '--net', '--network', 'none',
+                '--env', 'HOME=/work', '--env', 'TMPDIR=/work',
+                '--env', 'JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/work',
                 '--pwd', '/work', '--bind', f'{Path(workdir).resolve()}:/work',
                 '--bind', f'{binary}:/target/{binary.name}:ro', str(image_ref), *guarded]
     return [container_runtime(), 'exec', '-w', '/work', name, *guarded]

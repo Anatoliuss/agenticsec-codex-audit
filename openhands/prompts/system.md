@@ -51,14 +51,18 @@ else:
     o.close()
 EOF
 
-Import the binary ONCE (analysis takes a few minutes and is cached in the project —
-do NOT re-import per function), then read the function list:
-  ghidra-headless /work/gh p -import {{target}} -scriptPath /work -postScript ghd.py >/dev/null 2>&1
-  sed -n '1,200p' /work/ghfuncs.txt
+/work is your writable HOME and temp directory. Import the binary ONCE into a FRESH
+project (analysis takes a few minutes and is cached in the project — do NOT re-import
+per function). Ghidra's own output goes to /work/gh.log; if a step produces no output
+file, read /work/gh.log to see why. Start from a clean project so a stale lock cannot
+block the import:
+  rm -rf /work/gh
+  ghidra-headless /work/gh p -import {{target}} -scriptPath /work -postScript ghd.py >/work/gh.log 2>&1
+  sed -n '1,200p' /work/ghfuncs.txt            # empty or missing? then: cat /work/gh.log
 Then decompile each function on the suspected input-parsing / data-processing path
 from the SAVED project (fast, no re-analysis), by name or entry address, and read it:
-  ghidra-headless /work/gh p -process $(basename {{target}}) -scriptPath /work -postScript ghd.py <name-or-0xADDR> >/dev/null 2>&1
-  cat /work/ghd.out
+  ghidra-headless /work/gh p -process $(basename {{target}}) -scriptPath /work -postScript ghd.py <name-or-0xADDR> >/work/gh.log 2>&1
+  cat /work/ghd.out                            # empty or missing? then: cat /work/gh.log
 (The positional project dir `/work/gh` and name `p` are REQUIRED; analysis runs
 automatically on import — do NOT pass `-analyzeAll`, which is not a valid flag.)
 radare2 is a quick cross-check for the function list (`r2 -q -c 'aa; afl' {{target}}`)
